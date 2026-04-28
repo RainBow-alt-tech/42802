@@ -63,6 +63,8 @@ class Issue(Base):
         back_populates="blocked_issue"
     )
     timeline = relationship("TimelineEntry", back_populates="issue")
+    comments = relationship("Comment", back_populates="issue", order_by="Comment.created_at")
+    attachments = relationship("Attachment", back_populates="issue")
 
     @property
     def urgency_value(self) -> int:
@@ -118,3 +120,50 @@ class TimelineEntry(Base):
     created_by = Column(String(255), nullable=True)
 
     issue = relationship("Issue", back_populates="timeline")
+
+
+class Comment(Base):
+    __tablename__ = "comments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    issue_id = Column(Integer, ForeignKey("issues.id"), nullable=False, index=True)
+    parent_id = Column(Integer, ForeignKey("comments.id"), nullable=True, index=True)
+
+    content = Column(Text, nullable=False)
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    is_resolved = Column(Integer, default=0)
+    resolved_at = Column(DateTime, nullable=True)
+    resolved_by = Column(String(255), nullable=True)
+
+    metadata = Column(JSON, default=dict)
+
+    issue = relationship("Issue", back_populates="comments")
+    replies = relationship(
+        "Comment",
+        backref="parent",
+        remote_side=[id],
+        cascade="all, delete-orphan"
+    )
+
+
+class Attachment(Base):
+    __tablename__ = "attachments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    issue_id = Column(Integer, ForeignKey("issues.id"), nullable=False, index=True)
+
+    filename = Column(String(500), nullable=False)
+    original_filename = Column(String(500), nullable=False)
+    file_path = Column(String(1000), nullable=False)
+    file_size = Column(Integer, default=0)
+    file_type = Column(String(100))
+
+    description = Column(Text)
+
+    uploaded_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    issue = relationship("Issue", back_populates="attachments")

@@ -1,8 +1,7 @@
-from enum import Enum
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Float, JSON
-from sqlalchemy.orm import relationship
+from typing import List, Optional, Dict, Any
 from datetime import datetime
-from app.database import Base
+from enum import Enum
+from pydantic import BaseModel, Field
 
 
 class IssueStatus(str, Enum):
@@ -27,94 +26,172 @@ class ImpactScope(str, Enum):
     ORGANIZATION = "organization"
 
 
-class Issue(Base):
-    __tablename__ = "issues"
-
-    id = Column(Integer, primary_key=True, index=True)
-    title = Column(String(255), nullable=False, index=True)
-    description = Column(Text)
-    category = Column(String(100))
-    tags = Column(JSON, default=list)
-
-    urgency = Column(String(50), default=UrgencyLevel.MEDIUM)
-    impact = Column(String(50), default=ImpactScope.TEAM)
-    cost_estimate = Column(Integer, default=5)
-
-    status = Column(String(50), default=IssueStatus.PENDING)
-    priority_score = Column(Float, default=0.0)
-
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    resolved_at = Column(DateTime, nullable=True)
-    estimated_hours = Column(Float, nullable=True)
-    actual_hours = Column(Float, nullable=True)
-
-    assigned_to = Column(String(255), nullable=True)
-    reporter = Column(String(255), nullable=True)
-
-    blockers = relationship(
-        "Blocker",
-        foreign_keys="Blocker.issue_id",
-        back_populates="issue"
-    )
-    blocking = relationship(
-        "Blocker",
-        foreign_keys="Blocker.blocked_issue_id",
-        back_populates="blocked_issue"
-    )
-    timeline = relationship("TimelineEntry", back_populates="issue")
-
-    @property
-    def urgency_value(self) -> int:
-        mapping = {
-            UrgencyLevel.LOW: 1,
-            UrgencyLevel.MEDIUM: 2,
-            UrgencyLevel.HIGH: 3,
-            UrgencyLevel.CRITICAL: 4
-        }
-        return mapping.get(self.urgency, 2)
-
-    @property
-    def impact_value(self) -> int:
-        mapping = {
-            ImpactScope.INDIVIDUAL: 1,
-            ImpactScope.TEAM: 2,
-            ImpactScope.PROJECT: 3,
-            ImpactScope.ORGANIZATION: 4
-        }
-        return mapping.get(self.impact, 2)
-
-    def calculate_priority(self) -> float:
-        if self.cost_estimate <= 0:
-            return 0.0
-        return (self.urgency_value * self.impact_value) / self.cost_estimate
+class IssueBase(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = None
+    category: Optional[str] = Field(None, max_length=100)
+    tags: Optional[List[str]] = Field(default_factory=list)
+    urgency: str = Field(default=UrgencyLevel.MEDIUM)
+    impact: str = Field(default=ImpactScope.TEAM)
+    cost_estimate: int = Field(default=5, ge=1)
+    assigned_to: Optional[str] = None
+    reporter: Optional[str] = None
+    estimated_hours: Optional[float] = Field(None, ge=0)
 
 
-class Blocker(Base):
-    __tablename__ = "blockers"
-
-    id = Column(Integer, primary_key=True, index=True)
-    issue_id = Column(Integer, ForeignKey("issues.id"), nullable=False)
-    blocked_issue_id = Column(Integer, ForeignKey("issues.id"), nullable=False)
-    reason = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-
-    issue = relationship("Issue", foreign_keys=[issue_id], back_populates="blockers")
-    blocked_issue = relationship("Issue", foreign_keys=[blocked_issue_id], back_populates="blocking")
+class IssueCreate(IssueBase):
+    pass
 
 
-class TimelineEntry(Base):
-    __tablename__ = "timeline"
+class IssueUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    category: Optional[str] = Field(None, max_length=100)
+    tags: Optional[List[str]] = None
+    urgency: Optional[str] = None
+    impact: Optional[str] = None
+    cost_estimate: Optional[int] = Field(None, ge=1)
+    status: Optional[str] = None
+    assigned_to: Optional[str] = None
+    reporter: Optional[str] = None
+    estimated_hours: Optional[float] = Field(None, ge=0)
+    actual_hours: Optional[float] = Field(None, ge=0)
 
-    id = Column(Integer, primary_key=True, index=True)
-    issue_id = Column(Integer, ForeignKey("issues.id"), nullable=False)
-    entry_type = Column(String(50), nullable=False)
-    title = Column(String(255), nullable=False)
-    content = Column(Text)
-    duration_hours = Column(Float, default=0)
-    improvement = Column(Text)
-    metadata = Column(JSON, default=dict)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    created_by = Column(String(255), nullable=True)
 
-    issue = relationship("Issue", back_populates="timeline")
+class IssueResponse(IssueBase):
+    id: int
+    status: str
+    priority_score: float
+    created_at: datetime
+    updated_at: datetime
+    resolved_at: Optional[datetime] = None
+    actual_hours: Optional[float] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PriorityIssue(BaseModel):
+    id: int
+    title: str
+    priority_score: float
+    urgency: str
+    impact: str
+    cost_estimate: int
+    status: str
+    is_blocked: bool
+    has_blockers: bool
+    is_blocking_others: bool
+
+
+class IssueListResponse(BaseModel):
+    items: List[IssueResponse]
+    total: int
+    skip: int
+    limit: int
+
+
+class CommentBase(BaseModel):
+    content: str = Field(..., min_length=1)
+    created_by: Optional[str] = None
+    parent_id: Optional[int] = None
+
+
+class CommentCreate(CommentBase):
+    issue_id: int
+
+
+class CommentUpdate(BaseModel):
+    content: Optional[str] = Field(None, min_length=1)
+
+
+class CommentResponse(BaseModel):
+    id: int
+    issue_id: int
+    parent_id: Optional[int] = None
+    content: str
+    created_by: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    is_resolved: int
+    resolved_at: Optional[datetime] = None
+    resolved_by: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    replies: List["CommentResponse"] = Field(default_factory=list)
+
+    class Config:
+        from_attributes = True
+
+
+class CommentListResponse(BaseModel):
+    items: List[CommentResponse]
+    total: int
+
+
+class AttachmentBase(BaseModel):
+    description: Optional[str] = None
+
+
+class AttachmentResponse(BaseModel):
+    id: int
+    issue_id: int
+    filename: str
+    original_filename: str
+    file_size: int
+    file_type: Optional[str] = None
+    description: Optional[str] = None
+    uploaded_by: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AttachmentListResponse(BaseModel):
+    items: List[AttachmentResponse]
+    total: int
+
+
+class TimelineEntryBase(BaseModel):
+    entry_type: str = Field(default="resolution")
+    title: str = Field(..., min_length=1, max_length=255)
+    content: Optional[str] = None
+    duration_hours: Optional[float] = Field(0, ge=0)
+    improvement: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    created_by: Optional[str] = None
+
+
+class TimelineEntryCreate(TimelineEntryBase):
+    issue_id: int
+
+
+class TimelineEntryResponse(TimelineEntryBase):
+    id: int
+    issue_id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class TimelineListResponse(BaseModel):
+    items: List[TimelineEntryResponse]
+    total: int
+    skip: int
+    limit: int
+
+
+class OverviewStats(BaseModel):
+    total_issues: int
+    by_status: Dict[str, int]
+    critical_issues: int
+    blocker_relationships: int
+    today_resolved: int
+    completion_rate: float
+    avg_resolution_hours: float
+    total_actual_hours: float
+    total_estimated_hours: float
+
+
+CommentResponse.model_rebuild()

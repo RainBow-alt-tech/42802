@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from app.config import settings
-from app.routers import issues, blockers, timeline, stats
+from app.routers import issues, blockers, timeline, stats, comments, attachments, search, export
 
 
 @asynccontextmanager
@@ -38,6 +38,10 @@ app.include_router(issues.router, prefix="/api/v1")
 app.include_router(blockers.router, prefix="/api/v1")
 app.include_router(timeline.router, prefix="/api/v1")
 app.include_router(stats.router, prefix="/api/v1")
+app.include_router(comments.router, prefix="/api/v1")
+app.include_router(attachments.router, prefix="/api/v1")
+app.include_router(search.router, prefix="/api/v1")
+app.include_router(export.router, prefix="/api/v1")
 
 
 @app.get("/")
